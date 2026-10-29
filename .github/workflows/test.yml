@@ -1,0 +1,11 @@
+name: Test alert
+on:
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -H "Title: Test from GitHub" \
+               -d "Your trade alert system is connected." \
+               https://ntfy.sh/${{ secrets.NTFY_TOPIC }}
