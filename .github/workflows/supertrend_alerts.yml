@@ -1,0 +1,43 @@
+name: Supertrend alerts (BTC, ETH 4h)
+# Alerts only: reads public Bitunix candles, sends ntfy alerts on Supertrend flips, places no orders.
+on:
+  schedule:
+    - cron: "7 0,4,8,12,16,20 * * *"   # 7 min after each 4h close (UTC); GitHub may start it a few minutes late
+  workflow_dispatch:
+    inputs:
+      force_status:
+        description: "Send the status message now (1 = yes)"
+        default: "1"
+permissions:
+  contents: write          # to save state.json and log.csv back to the repo
+concurrency:
+  group: supertrend-alerts
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy==2.1.3
+      - name: Run bot
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          FORCE_STATUS: ${{ github.event.inputs.force_status }}
+        run: python bots/supertrend/supertrend_bot.py
+      - name: Save state and log
+        run: |
+          git config user.name "supertrend-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add bots/supertrend/state.json bots/supertrend/log.csv
+          git diff --cached --quiet || git commit -m "Supertrend run $(date -u +'%Y-%m-%d %H:%M')"
+          git pull --rebase --quiet && git push --quiet
+      - name: Alert if the run failed
+        if: failure()
+        run: |
+          curl -s -H "Title: Supertrend bot workflow FAILED" -H "Priority: urgent" \
+               -d "The GitHub run failed (see Actions tab). Check BTC/ETH Supertrend by hand." \
+               https://ntfy.sh/${{ secrets.NTFY_TOPIC }}
