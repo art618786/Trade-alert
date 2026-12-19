@@ -38,9 +38,13 @@ jobs:
           else echo "No chain running; this run starts one."; echo "go=1" >> "$GITHUB_OUTPUT"; fi
       - name: Wait for the next 4h close + 3 min
         if: steps.guard.outputs.go == '1'
+        env:
+          CHAIN: ${{ github.event.inputs.chain }}
         run: |
           now=$(date -u +%s); b=14400; last=$(( now / b * b ))
-          if [ $(( now - last )) -lt 900 ]; then target=$(( last + 180 )); else target=$(( last + b + 180 )); fi
+          if [ $now -lt $(( last + 180 )) ]; then target=$(( last + 180 ))                       # close just happened: wait for +3 min
+          elif [ "$CHAIN" != "1" ] && [ $(( now - last )) -lt 900 ]; then target=$now            # fresh start soon after a close: run now
+          else target=$(( last + b + 180 )); fi                                                   # chained run: always the NEXT close
           wait=$(( target - now )); [ $wait -lt 0 ] && wait=0
           echo "Now $(date -u -d @$now '+%F %H:%M:%S') UTC; running at $(date -u -d @$target '+%F %H:%M:%S') UTC (in $wait s)"
           sleep $wait
