@@ -1,0 +1,96 @@
+name: Supertrend clock (on-time 4h runs)
+# GitHub's own schedule often starts hours late or skips runs. This workflow keeps its own clock instead:
+# each run waits until 3 minutes after the next 4h close (00, 04, 08, 12, 16, 20 UTC), runs the bot,
+# then starts the next run of itself. The hourly schedule below is only a backup that restarts the
+# chain if it ever stops; when a chain is already running, the backup run exits in a few seconds.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      chain:
+        description: "Leave empty (used by the bot to start its next run)"
+        default: ""
+permissions:
+  contents: write          # save state.json and log.csv
+  actions: write           # start the next run of this workflow
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    outputs:
+      go: ${{ steps.guard.outputs.go }}
+    steps:
+      - name: Skip if a chain is already running
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHAIN: ${{ github.event.inputs.chain }}
+        run: |
+          if [ "$CHAIN" = "1" ]; then echo "go=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          others=0
+          for s in in_progress queued waiting pending requested; do
+            n=$(gh api "repos/${{ github.repository }}/actions/workflows/supertrend_clock.yml/runs?status=$s&per_page=50" \
+                 --jq "[.workflow_runs[] | select(.id != ${{ github.run_id }})] | length")
+            others=$((others + n))
+          done
+          if [ "$others" -gt 0 ]; then echo "Chain already running ($others other run(s)); nothing to do."; echo "go=0" >> "$GITHUB_OUTPUT"
+          else echo "No chain running; this run starts one."; echo "go=1" >> "$GITHUB_OUTPUT"; fi
+      - name: Wait for the next 4h close + 3 min
+        if: steps.guard.outputs.go == '1'
+        run: |
+          now=$(date -u +%s); b=14400; last=$(( now / b * b ))
+          if [ $(( now - last )) -lt 900 ]; then target=$(( last + 180 )); else target=$(( last + b + 180 )); fi
+          wait=$(( target - now )); [ $wait -lt 0 ] && wait=0
+          echo "Now $(date -u -d @$now '+%F %H:%M:%S') UTC; running at $(date -u -d @$target '+%F %H:%M:%S') UTC (in $wait s)"
+          sleep $wait
+  run:
+    needs: wait
+    if: needs.wait.outputs.go == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: supertrend-bot
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy==2.1.3
+      - name: Run bot
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python bots/supertrend/supertrend_bot.py
+      - name: Save state and log
+        run: |
+          git config user.name "supertrend-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add bots/supertrend/state.json bots/supertrend/log.csv
+          git diff --cached --quiet || git commit -m "Supertrend run $(date -u +'%Y-%m-%d %H:%M')"
+          git pull --rebase --quiet && git push --quiet
+      - name: Alert if the run failed
+        if: failure()
+        run: |
+          curl -s -H "Title: Supertrend bot run FAILED" -H "Priority: urgent" \
+               -d "The GitHub run failed (see Actions tab). Check BTC/ETH Supertrend by hand. The next 4h run is still scheduled." \
+               https://ntfy.sh/${{ secrets.NTFY_TOPIC }}
+  next:
+    needs: [wait, run]
+    if: always() && needs.wait.outputs.go == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Start the next run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for k in 1 2 3; do
+            gh api -X POST "repos/${{ github.repository }}/actions/workflows/supertrend_clock.yml/dispatches" \
+              -f ref=main -f 'inputs[chain]=1' && exit 0
+            sleep 20
+          done
+          curl -s -H "Title: Supertrend clock stopped" -H "Priority: high" \
+               -d "Could not start the next on-time run. The hourly backup should restart it within about an hour." \
+               https://ntfy.sh/${{ secrets.NTFY_TOPIC }}
+          exit 1

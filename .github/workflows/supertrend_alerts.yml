@@ -1,8 +1,7 @@
 name: Supertrend alerts (BTC, ETH 4h)
 # Alerts only: reads public Bitunix candles, sends ntfy alerts on Supertrend flips, places no orders.
+# Manual check only. The on-time 4h runs are done by "Supertrend clock" (supertrend_clock.yml).
 on:
-  schedule:
-    - cron: "7 0,4,8,12,16,20 * * *"   # 7 min after each 4h close (UTC); GitHub may start it a few minutes late
   workflow_dispatch:
     inputs:
       force_status:
@@ -11,7 +10,7 @@ on:
 permissions:
   contents: write          # to save state.json and log.csv back to the repo
 concurrency:
-  group: supertrend-alerts
+  group: supertrend-bot
   cancel-in-progress: false
 jobs:
   run:

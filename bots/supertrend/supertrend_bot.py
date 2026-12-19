@@ -12,7 +12,7 @@ Each run:
   1. pulls the last ~1,500 closed 4h candles for each coin and computes the Supertrend;
   2. compares every candle closed since the last run with state.json and sends a phone alert (ntfy) for each flip;
   3. appends one heartbeat row per coin to log.csv (also when nothing changed), so a missed run shows up;
-  4. sends a short daily status at the 16:00 UTC close, and an alert on any error or stale data.
+  4. sends a short daily status once the 16:00 UTC close is checked (even if that run is late), and an alert on any error or stale data.
 Usage: python supertrend_bot.py            (env NTFY_TOPIC must be set to send alerts; DRY_RUN=1 prints instead)
 """
 import os, sys, json, time, csv, datetime as dt, urllib.request, urllib.parse
@@ -138,6 +138,7 @@ def main():
         w.writerow(["run_utc", "coin", "bar_close_utc", "close", "ta_open", "st_line", "trend", "flip", "alert", "note"])
     run_utc = utc(now_ms).strftime("%Y-%m-%d %H:%M")
     status = []
+    send_status = os.environ.get("FORCE_STATUS") == "1"
     for sym in COINS:
         coin = sym.replace("USDT", "")
         t, o, h, l, c = candles(sym, now_ms)
@@ -159,6 +160,8 @@ def main():
             notify(f"Supertrend bot: {coin} state check", f"Saved side {('LONG' if st['trend'] == 1 else 'SHORT')} differs from recomputed side "
                    f"{('LONG' if prev_trend == 1 else 'SHORT')} before {pt(int(t[start_i]) + H4)}. Using the recomputed side.", "high", "warning")
         for i in range(max(start_i, 1), len(t)):
+            if not first_run and utc(int(t[i]) + H4).hour == 16:
+                send_status = True          # daily status once per day: on the first run that sees the 16:00 UTC close
             flip = int(trend[i]) != int(trend[i - 1])
             alert = ""
             if flip and not first_run:
@@ -183,7 +186,7 @@ def main():
             notify(f"Supertrend bot started: {coin}", f"{status[-1]}.\nAlerts will come on each new flip.", "default", "robot")
     logf.close()
     json.dump(state, open(STATE, "w"), indent=1)
-    if utc(now_ms).hour == 16 or os.environ.get("FORCE_STATUS") == "1":
+    if send_status:
         notify("Supertrend daily status", "\n".join(status) + "\nAlerts only: no orders placed.", "low", "white_check_mark")
     print("\n".join(status))
 
