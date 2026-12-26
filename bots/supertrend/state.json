@@ -1,18 +1,18 @@
 {
  "BTC": {
-  "last_bar_open_ms": 1798286400000,
+  "last_bar_open_ms": 1798300800000,
   "trend": -1,
-  "line": 52690.62256309667,
-  "close": 49355.8,
+  "line": 52621.96647616344,
+  "close": 49478.2,
   "since_close_utc": "2026-10-23 20:00",
-  "updated_utc": "2026-12-26 16:03"
+  "updated_utc": "2026-12-26 20:03"
  },
  "ETH": {
-  "last_bar_open_ms": 1798286400000,
+  "last_bar_open_ms": 1798300800000,
   "trend": -1,
-  "line": 1618.065408848316,
-  "close": 1574.62,
+  "line": 1616.878414673745,
+  "close": 1580.14,
   "since_close_utc": "2026-10-08 12:00",
-  "updated_utc": "2026-12-26 16:03"
+  "updated_utc": "2026-12-26 20:03"
  }
 }
